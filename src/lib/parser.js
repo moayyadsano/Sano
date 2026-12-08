@@ -14,7 +14,7 @@
  * PARSER VERSION: increment when parsing logic changes
  */
 
-export const PARSER_VERSION = "1.2.0";
+export const PARSER_VERSION = "1.3.0";
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
@@ -37,8 +37,35 @@ function toLines(text) {
  * @param {string} prefix - e.g. "NOW:"
  * @returns {boolean}
  */
+/**
+ * Strip the decoration a model adds around a label.
+ *
+ * The prompts ask for `NOW: do the thing`. What comes back is often
+ * `**NOW:** do the thing`, or `- NOW: do the thing`, or `### NOW`. Matching
+ * only the bare form meant an entire section could silently parse to nothing
+ * and the report rendered three empty cards — which is how this was found.
+ */
+function normaliseLine(line) {
+  return String(line || "")
+    .replace(/^\s*[-*•]\s+/, "")   // leading bullet, before asterisks go
+    .replace(/^\s*#{1,6}\s+/, "")  // markdown heading
+    .replace(/\*/g, "")            // any remaining emphasis
+    .trim();
+}
+
+/**
+ * Match `LABEL:` at the start of a line, tolerating emphasis and a dash
+ * instead of a colon. The dash form requires spaces around it, so a word
+ * like "EAT-IN" is not read as an EAT item.
+ */
+function prefixRegex(prefix) {
+  const label = String(prefix).replace(/:$/, "");
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("^" + escaped + "(?:\\s*:\\s*|\\s+[-–—]\\s+)", "i");
+}
+
 function hasPrefix(line, prefix) {
-  return line.toUpperCase().startsWith(prefix.toUpperCase());
+  return prefixRegex(prefix).test(normaliseLine(line));
 }
 
 /**
@@ -48,7 +75,9 @@ function hasPrefix(line, prefix) {
  * @returns {string}
  */
 function afterPrefix(line, prefix) {
-  return line.slice(prefix.length).trim();
+  // Must normalise the same way hasPrefix does, or the slice offset is wrong
+  // the moment a model writes `**NOW:**` instead of `NOW:`.
+  return normaliseLine(line).replace(prefixRegex(prefix), "").trim();
 }
 
 /**
@@ -287,14 +316,18 @@ export function parseActionPlan(text) {
     }
   }
 
-  if (now.length === 0 && three.length === 0 && six.length === 0) {
-    console.warn("[parser] No action plan items parsed");
-  }
+  const nothingParsed = now.length === 0 && three.length === 0 && six.length === 0;
+  if (nothingParsed) console.warn("[parser] No action plan items parsed");
 
   return {
     now:          now.slice(0, 5),
     threeMonths:  three.slice(0, 4),
     sixMonths:    six.slice(0, 4),
+    // When the model answered but in a shape we could not read, hand the raw
+    // text back so the report can show it. Rendering three empty cards left
+    // the clinician unable to tell "no actions needed" from "this broke" —
+    // and that is exactly how this fault went unnoticed.
+    unparsed: nothingParsed && String(text || "").trim() ? String(text).trim() : null,
   };
 }
 
@@ -325,6 +358,10 @@ export function parseNutrition(text) {
     prioritize: prioritize.slice(0, 6),
     minimize:   minimize.slice(0, 4),
     source:     source     || "",
+    // Same contract as parseActionPlan: an unreadable answer is surfaced
+    // rather than shown as an empty section.
+    unparsed: (!approach && principles.length === 0 && prioritize.length === 0 && minimize.length === 0
+               && String(text || "").trim()) ? String(text).trim() : null,
   };
 }
 

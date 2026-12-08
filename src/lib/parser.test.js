@@ -480,6 +480,74 @@ describe("regression: Critical findings must sort first", () => {
   });
 });
 
+describe("regression: a section must not silently vanish", () => {
+  // Found in production on the first fully-populated patient. The prompts ask
+  // for `NOW: do the thing`; the model returned `**NOW:** do the thing`, the
+  // prefix match required the bare form, and the entire action and nutrition
+  // sections parsed to nothing. The report rendered three empty cards, which
+  // reads as "no actions recommended" rather than "this failed".
+  const FORMS = {
+    "bare":                 "NOW: Formal sleep study",
+    "bold around label":    "**NOW:** Formal sleep study",
+    "bold label only":      "**NOW**: Formal sleep study",
+    "leading bullet":       "- NOW: Formal sleep study",
+    "asterisk bullet":      "* NOW: Formal sleep study",
+    "lowercase":            "now: Formal sleep study",
+    "space before colon":   "NOW : Formal sleep study",
+    "dash separator":       "NOW - Formal sleep study",
+  };
+
+  for (const [name, line] of Object.entries(FORMS)) {
+    test(`an action line written with ${name} is read`, () => {
+      const r = parseActionPlan(line);
+      expect(r.now).toEqual(["Formal sleep study"]);
+    });
+  }
+
+  test("the same tolerance applies to nutrition", () => {
+    for (const line of ["EAT: Oily fish", "**EAT:** Oily fish", "- EAT: Oily fish", "eat: Oily fish"]) {
+      expect(parseNutrition(line).prioritize).toEqual(["Oily fish"]);
+    }
+  });
+
+  test("the same tolerance applies to every other prefixed section", () => {
+    expect(parseOverview("**SUMMARY:** All good").summary).toBe("All good");
+    expect(parseSupplements("**SUPP:** Vitamin D | AM | low | none")[0].name).toBe("Vitamin D");
+    expect(parseFollowUp("**FOLLOWUP:** 2 weeks - Check tolerance").twoWeeks).toBe("Check tolerance");
+    expect(parseExercise("**ZONE:** Resistance | 2x/week | 40 min | lean mass").zones[0].modality).toBe("Resistance");
+  });
+
+  test("a hyphenated word is not mistaken for a prefix", () => {
+    // The dash form needs spaces around the dash, or "EAT-IN meals" would be
+    // read as an EAT item.
+    expect(parseNutrition("EAT-IN meals are usually lower in salt").prioritize).toEqual([]);
+  });
+
+  test("unreadable output is handed back rather than dropped", () => {
+    // The clinician must be able to tell "nothing to recommend" from
+    // "this section failed".
+    const markdown = "## Immediate Actions\n- Formal sleep study\n- Repeat lipids";
+    const r = parseActionPlan(markdown);
+    expect(r.now).toEqual([]);
+    expect(r.unparsed).toBe(markdown);
+
+    const n = parseNutrition("### Nutrition\n- Mediterranean pattern");
+    expect(n.unparsed).toMatch("Mediterranean");
+  });
+
+  test("unparsed is null when the section parsed fine", () => {
+    expect(parseActionPlan("NOW: x").unparsed).toBeNull();
+    expect(parseNutrition("EAT: fish").unparsed).toBeNull();
+  });
+
+  test("unparsed is null for genuinely empty input", () => {
+    // Nothing came back at all is a different case, handled upstream.
+    expect(parseActionPlan("").unparsed).toBeNull();
+    expect(parseActionPlan("   ").unparsed).toBeNull();
+    expect(parseNutrition(null).unparsed).toBeNull();
+  });
+});
+
 describe("parser version", () => {
   test("is published so a report can be traced to the logic that made it", () => {
     expect(PARSER_VERSION).toMatch(/^\d+\.\d+\.\d+$/);

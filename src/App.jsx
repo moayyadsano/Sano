@@ -19,6 +19,28 @@ const PREVENT_COLOR = {
 };
 const preventColor = (r) => (r && PREVENT_COLOR[r.severity]) || C.inkMid;
 
+/**
+ * Shown when a section of the report came back in a shape the parser could
+ * not read. Three empty cards are indistinguishable from "nothing to
+ * recommend", which is a dangerous thing for a clinical tool to imply. The
+ * model's own words are shown so the clinician can judge them, clearly
+ * marked as unformatted rather than presented as a finished section.
+ */
+function UnreadableSection({ text, what }) {
+  if (!text) return null;
+  return (
+    <div className="card" style={{background:"#FFF8EC",border:`1px solid #F0DDB5`}}>
+      <div style={{fontSize:10,fontFamily:"'DM Mono',monospace",letterSpacing:"0.1em",textTransform:"uppercase",color:C.gold,marginBottom:8}}>
+        {what} could not be formatted
+      </div>
+      <p style={{fontSize:12,color:C.inkMid,lineHeight:1.6,marginBottom:10}}>
+        The analysis returned content for this section but not in the expected structure, so it is shown below as written. Review it before using it, and regenerate if it looks incomplete.
+      </p>
+      <pre style={{whiteSpace:"pre-wrap",fontSize:12,lineHeight:1.65,color:C.ink,fontFamily:"'DM Mono',monospace",background:C.surface,border:`1px solid ${C.border}`,borderRadius:6,padding:"12px 14px",margin:0}}>{text}</pre>
+    </div>
+  );
+}
+
 // PhenoAge returns a semantic severity; younger reads positive, older reads as
 // something to look into. The colour mapping is a UI concern, as with PREVENT.
 const PHENOAGE_COLOR = {
@@ -998,7 +1020,9 @@ export default function App() {
           {/* ACTION */}
           {tab==="action" && (
             <div className="fade" style={{display:"flex",flexDirection:"column",gap:12}}>
-              {[{key:"now",label:"Start Immediately",dot:C.red},{key:"threeMonths",label:"3-Month Milestones",dot:C.amber},{key:"sixMonths",label:"6-Month Goals",dot:C.green}].map(({key,label,dot})=>(
+              <UnreadableSection text={result.actionPlan?.unparsed} what="Action plan"/>
+              {!result.actionPlan?.unparsed &&
+               [{key:"now",label:"Start Immediately",dot:C.red},{key:"threeMonths",label:"3-Month Milestones",dot:C.amber},{key:"sixMonths",label:"6-Month Goals",dot:C.green}].map(({key,label,dot})=>(
                 <div key={key} className="card">
                   <div style={{fontSize:10,fontFamily:"'DM Mono',monospace",letterSpacing:"0.1em",textTransform:"uppercase",color:dot,marginBottom:12,display:"flex",alignItems:"center",gap:7}}>
                     <div style={{width:6,height:6,borderRadius:"50%",background:dot}}/>{label}
@@ -1015,7 +1039,10 @@ export default function App() {
           )}
 
           {/* NUTRITION */}
-          {tab==="nutrition" && (
+          {tab==="nutrition" && result.nutrition?.unparsed && (
+            <div className="fade"><UnreadableSection text={result.nutrition.unparsed} what="Nutrition plan"/></div>
+          )}
+          {tab==="nutrition" && !result.nutrition?.unparsed && (
             <div className="fade" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14}}>
               <div className="card" style={{gridColumn:"1/-1",background:"#F5F8F5",border:`1px solid #C9DDD0`}}>
                 <div className="sh" style={{color:C.accentMid,borderColor:"#C9DDD0"}}>Nutritional Strategy</div>
