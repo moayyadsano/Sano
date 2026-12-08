@@ -401,7 +401,13 @@ describe("parseFollowUp", () => {
 
   test("unrecognised timepoints are dropped rather than misfiled", () => {
     const r = parseFollowUp("FOLLOWUP: 9 months - not a supported timepoint");
-    expect(r).toEqual({ twoWeeks: "", oneMonth: "", threeMonths: "", sixMonths: "" });
+    expect(r.twoWeeks).toBe("");
+    expect(r.oneMonth).toBe("");
+    expect(r.threeMonths).toBe("");
+    expect(r.sixMonths).toBe("");
+    // Nothing landed in a slot, so the raw text is kept for the report to
+    // show rather than leaving four empty rows.
+    expect(r.unparsed).toMatch("9 months");
   });
 });
 
@@ -538,6 +544,16 @@ describe("regression: a section must not silently vanish", () => {
   test("unparsed is null when the section parsed fine", () => {
     expect(parseActionPlan("NOW: x").unparsed).toBeNull();
     expect(parseNutrition("EAT: fish").unparsed).toBeNull();
+    expect(parseExercise("BLUEPRINT: two sessions").unparsed).toBeNull();
+    expect(parseFollowUp("FOLLOWUP: 2 weeks - check").unparsed).toBeNull();
+  });
+
+  test("every section surfaces unreadable output, not just the first two", () => {
+    // Exercise, supplements and monitoring had no fallback at all, which is
+    // why they rendered as blank cards when call 4 came back as prose.
+    const prose = "Here is a comprehensive exercise and supplement protocol for this patient.";
+    expect(parseExercise(prose).unparsed).toBe(prose);
+    expect(parseFollowUp(prose).unparsed).toBe(prose);
   });
 
   test("unparsed is null for genuinely empty input", () => {

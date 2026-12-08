@@ -14,7 +14,7 @@
  * PROMPT_VERSION: increment when this prompt changes.
  */
 
-export const FINDINGS_PROMPT_VERSION = "1.0.0";
+export const FINDINGS_PROMPT_VERSION = "1.1.0";
 
 /**
  * buildFindingsPrompt
@@ -34,5 +34,12 @@ export function buildFindingsPrompt(ctx) {
     + "\nEach target on one line in this EXACT format:"
     + "\nBiomarker | Current value or 'Not measured' | Optimal target | Guideline-based (ACC/AHA) or Aggressive prevention | Timeline | Source"
     + "\nExample: LDL-C | 3.8 mmol/L | less than 2.6 mmol/L | Guideline-based (ACC/AHA) | 3 months | ACC/AHA 2019"
+    + "\n\nOUTPUT RULES - these override any instinct to write a full report:"
+    + "\n- Output ONLY the prefixed lines described above. Nothing else."
+    + "\n- This is ONE SECTION of a larger report. Do not write a title, a heading, an introduction, a summary or a closing comment."
+    + "\n- No markdown. No #, no ##, no **bold**, no bullet characters, no horizontal rules."
+    + "\n- Start the very first character of your reply with the first prefix."
+    + "\n- If you have nothing for a prefix, omit that line. Never explain the omission."
+
   );
 }

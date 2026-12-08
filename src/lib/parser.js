@@ -400,6 +400,9 @@ export function parseExercise(text) {
   return {
     weeklyBlueprint: blueprint || "",
     zones:           zones.slice(0, 4),
+    // Same contract as the other sections: an answer we cannot read is shown
+    // to the clinician, never silently dropped.
+    unparsed: (!blueprint && zones.length === 0 && String(text || "").trim()) ? String(text).trim() : null,
   };
 }
 
@@ -522,5 +525,11 @@ export function parseFollowUp(text) {
     }
   }
 
-  return { twoWeeks, oneMonth, threeMonths, sixMonths };
+  return {
+    twoWeeks, oneMonth, threeMonths, sixMonths,
+    // Same contract as the other sections: an answer we cannot read is shown
+    // to the clinician, never silently dropped.
+    unparsed: (!twoWeeks && !oneMonth && !threeMonths && !sixMonths && String(text || "").trim())
+      ? String(text).trim() : null,
+  };
 }

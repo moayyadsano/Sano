@@ -54,13 +54,17 @@ const phenoColor = (r) => (r && PHENOAGE_COLOR[r.severity]) || C.inkMid;
 
 
 async function askAI(systemPrompt, userMsg) {
-  const combinedMsg = systemPrompt + "\n\n---\n\n" + userMsg;
+  // The standing rules go in `system`, the task in `prompt`. They used to be
+  // concatenated into one user turn, which let the rulebook's description of a
+  // full clinical report override the request for a single section: the model
+  // returned a whole markdown report and the action, nutrition, exercise and
+  // supplement sections all parsed to nothing.
   let res, rawText, data;
   try {
     res = await fetch("/api/claude", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt: combinedMsg }),
+      body: JSON.stringify({ system: systemPrompt, prompt: userMsg }),
     });
   } catch(e) { throw new Error("Fetch failed: " + e.message); }
   try { rawText = await res.text(); } catch(e) { throw new Error("Read failed: " + e.message); }
@@ -1072,7 +1076,10 @@ export default function App() {
           )}
 
           {/* EXERCISE */}
-          {tab==="exercise" && (
+          {tab==="exercise" && result.exercise?.unparsed && (
+            <div className="fade"><UnreadableSection text={result.exercise.unparsed} what="Exercise plan"/></div>
+          )}
+          {tab==="exercise" && !result.exercise?.unparsed && (
             <div className="fade" style={{display:"flex",flexDirection:"column",gap:12}}>
               <div className="card" style={{background:"#F0F5F2",border:`1px solid #C5DDCF`}}>
                 <div className="sh" style={{color:C.accentMid,borderColor:"#C5DDCF"}}>Weekly Blueprint</div>
@@ -1094,7 +1101,13 @@ export default function App() {
           )}
 
           {/* SUPPLEMENTS */}
-          {tab==="supplements" && (
+          {/* Supplements share call 4 with exercise, so when that call comes
+              back unreadable the raw text is surfaced here too rather than
+              leaving an empty protocol. */}
+          {tab==="supplements" && (!result.supplements || result.supplements.length===0) && result.exercise?.unparsed && (
+            <div className="fade"><UnreadableSection text={result.exercise.unparsed} what="Supplement protocol"/></div>
+          )}
+          {tab==="supplements" && !((!result.supplements || result.supplements.length===0) && result.exercise?.unparsed) && (
             <div className="fade">
               {!form.history.medications && <div className="warn" style={{marginBottom:14}}>⚠ Medication reconciliation not completed — review all supplement recommendations before use.</div>}
               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
@@ -1113,7 +1126,10 @@ export default function App() {
           )}
 
           {/* MONITORING */}
-          {tab==="monitoring" && (
+          {tab==="monitoring" && result.followUp?.unparsed && (
+            <div className="fade"><UnreadableSection text={result.followUp.unparsed} what="Monitoring schedule"/></div>
+          )}
+          {tab==="monitoring" && !result.followUp?.unparsed && (
             <div className="fade card">
               {[{key:"twoWeeks",label:"2 Weeks"},{key:"oneMonth",label:"1 Month"},{key:"threeMonths",label:"3 Months"},{key:"sixMonths",label:"6 Months"}].map(({key,label},i,arr)=>(
                 <div key={key} style={{display:"grid",gridTemplateColumns:"90px 1fr",gap:18,padding:"14px 0",borderBottom:i<arr.length-1?`1px solid ${C.border}`:"none",alignItems:"start"}}>

@@ -108,7 +108,7 @@ export function createBudget(totalMs = FUNCTION_BUDGET_MS - HEADROOM_MS, now = D
  * One call to Anthropic, with its own timeout.
  * Separated from the retry loop so the timeout is testable on its own.
  */
-async function callOnce(prompt, { apiKey, timeoutMs, fetchImpl, model, maxTokens, signal }) {
+async function callOnce(prompt, { apiKey, timeoutMs, fetchImpl, model, maxTokens, signal, system }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   // Let a caller-supplied signal also cancel us.
@@ -125,6 +125,7 @@ async function callOnce(prompt, { apiKey, timeoutMs, fetchImpl, model, maxTokens
       body: JSON.stringify({
         model: model || AI_DEFAULTS.model,
         max_tokens: maxTokens || AI_DEFAULTS.maxTokens,
+        ...(system ? { system } : {}),
         messages: [{ role: "user", content: prompt }],
       }),
       signal: controller.signal,
@@ -201,7 +202,7 @@ export async function generate(prompt, opts = {}) {
     timeoutMs = PER_CALL_TIMEOUT_MS,
     maxRetries = 1,
     fetchImpl = globalThis.fetch,
-    model, maxTokens, onUsage, label = "ai",
+    model, maxTokens, onUsage, label = "ai", system,
     now = Date.now,
     sleepImpl = sleep,
   } = opts;
@@ -236,7 +237,7 @@ export async function generate(prompt, opts = {}) {
     attempts++;
     try {
       const result = await callOnce(prompt, {
-        apiKey, timeoutMs: effectiveTimeout, fetchImpl, model, maxTokens,
+        apiKey, timeoutMs: effectiveTimeout, fetchImpl, model, maxTokens, system,
       });
       const ms = now() - startedAt;
       if (onUsage) {

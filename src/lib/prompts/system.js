@@ -12,7 +12,7 @@
  *   - NEGATIVE CONSTRAINTS, DATA PRESENCE CHECK, SELF-VALIDATION
  */
 
-export const SYSTEM_PROMPT_VERSION = "1.2.0";
+export const SYSTEM_PROMPT_VERSION = "1.3.0";
 
 export const SYS =
   "You are a longevity physician AI providing clinical decision support to a licensed physician. "

@@ -130,7 +130,7 @@ export default async function handler(req, res) {
     return res.status(403).json({ error: "Forbidden" });
   }
 
-  const { prompt } = req.body || {};
+  const { prompt, system } = req.body || {};
   if (!prompt || typeof prompt !== "string") {
     return res.status(400).json({ error: "Missing or invalid prompt" });
   }
@@ -162,6 +162,11 @@ export default async function handler(req, res) {
   try {
     const result = await generate(prompt, {
       apiKey: process.env.ANTHROPIC_API_KEY,
+      // The standing rules belong in the API's own `system` parameter, not
+      // glued onto the front of the user turn. Concatenated, a 2,900-character
+      // rulebook describing a whole clinical report drowned out the few lines
+      // asking for one section, and the model answered the rulebook instead.
+      system: typeof system === "string" && system.trim() ? system : undefined,
       budget,
       timeoutMs: PER_CALL_TIMEOUT_MS,
       onUsage: (u) => usage.record(u),

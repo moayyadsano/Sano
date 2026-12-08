@@ -20,7 +20,7 @@
  * PROMPT_VERSION: increment when this prompt changes.
  */
 
-export const EXERCISE_SUPPLEMENTS_PROMPT_VERSION = "1.0.0";
+export const EXERCISE_SUPPLEMENTS_PROMPT_VERSION = "1.1.0";
 
 /**
  * buildExerciseSupplementsPrompt
@@ -50,5 +50,12 @@ export function buildExerciseSupplementsPrompt(ctx) {
     + "\nFOLLOWUP: 1 month - what to check or reassess"
     + "\nFOLLOWUP: 3 months - what to check or reassess"
     + "\nFOLLOWUP: 6 months - what to check or reassess"
+    + "\n\nOUTPUT RULES - these override any instinct to write a full report:"
+    + "\n- Output ONLY the prefixed lines described above. Nothing else."
+    + "\n- This is ONE SECTION of a larger report. Do not write a title, a heading, an introduction, a summary or a closing comment."
+    + "\n- No markdown. No #, no ##, no **bold**, no bullet characters, no horizontal rules."
+    + "\n- Start the very first character of your reply with the first prefix."
+    + "\n- If you have nothing for a prefix, omit that line. Never explain the omission."
+
   );
 }
