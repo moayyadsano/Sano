@@ -91,6 +91,7 @@ import {
   LIFESTYLE_FIELDS, BODY_FIELDS, blank,
 } from "./lib/schema.js";
 import { buildContext } from "./lib/context.js";
+import { DEMO_PATIENTS, isDemoRecord, hasEnteredData } from "./lib/demoPatients.js";
 import {
   toDisplay, toSI, unitLabel,
   getImplausibleLabs,
@@ -291,12 +292,25 @@ function downloadReport(form, result, preventResult, completeness, unitSys, abse
     </tbody></table>
     <h2>Follow-Up</h2>
     ${[["2 Weeks","twoWeeks"],["1 Month","oneMonth"],["3 Months","threeMonths"],["6 Months","sixMonths"]].map(([l,k])=>result.followUp?.[k]?`<div style="display:grid;grid-template-columns:90px 1fr;gap:12px;padding:8px 0;border-bottom:1px solid #E2DDD5"><strong style="font-size:11px;font-family:monospace;color:#4A7C65;">${l}</strong><span style="font-size:13px;color:#5A554D;">${result.followUp[k]}</span></div>`:``).join("")}
+    ${isDemoRecord(form) ? `<div style="padding:12px 16px;margin:18px 0 8px;background:#FFF8EC;border:2px solid #E8C96A;border-radius:8px;">
+      <strong style="font-size:12px;font-family:monospace;letter-spacing:0.12em;text-transform:uppercase;color:#8B6914;">Example patient &mdash; not a real person</strong>
+      <div style="margin-top:5px;font-size:12px;color:#5A554D;">This report was generated from invented data to demonstrate the tool. It does not describe a real patient and must not be filed, shared or acted on as a clinical record.</div>
+    </div>` : ""}
     <div class="disc"><strong>CLINICAL DECISION SUPPORT TOOL</strong><br>Sano outputs are intended to support, not replace, clinician judgement. All recommendations must be reviewed and validated by a licensed clinician before acting. This tool does not store patient data beyond the current session. No PHI is retained.</div>
   </div></body></html>`;
   const blob = new Blob([html],{type:"text/html"});
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement("a");
-  a.href=url; a.download=`Sano_${name.replace(/\s+/g,"_")}_${new Date().toISOString().slice(0,10)}.html`;
+  // Keep the filename plain: these get emailed and dropped into folders, and
+  // em-dashes, commas and accents travel badly across systems. The EXAMPLE_
+  // prefix is added only when the name does not already carry it, so a
+  // demonstration file is always marked but never "EXAMPLE_EXAMPLE_".
+  const safeName = name
+    .replace(/[^\w\s-]/g, "")      // drop punctuation, keep letters/digits/space/hyphen
+    .trim().replace(/\s+/g, "_")
+    .slice(0, 60) || "Patient";
+  const demoPrefix = isDemoRecord(form) && !/^EXAMPLE/i.test(safeName) ? "EXAMPLE_" : "";
+  a.href=url; a.download=`Sano_${demoPrefix}${safeName}_${new Date().toISOString().slice(0,10)}.html`;
   a.click(); URL.revokeObjectURL(url);
 }
 
@@ -314,6 +328,24 @@ export default function App() {
   const [result,     setResult]     = useState(null);
   const [prevent,    setPrevent]    = useState(null);
   const [phenoAge,   setPhenoAge]   = useState(null);
+
+  // Loading an example replaces whatever is on screen, so a record with real
+  // measurements in it is confirmed first. blank() ships defaults for sex,
+  // goal and sleep quality, which is why hasEnteredData() looks only at
+  // measurements — warning on the defaults would fire every time and train
+  // the user to click through it.
+  const loadDemo = (demo) => {
+    if (hasEnteredData(form) &&
+        !window.confirm("This replaces the data currently entered.\n\nLoad the example patient anyway?")) return;
+    setForm(demo.build());
+    setStep(0);
+    setResult(null); setPrevent(null); setPhenoAge(null); setError("");
+  };
+  const clearDemo = () => {
+    setForm(blank()); setStep(0);
+    setResult(null); setPrevent(null); setPhenoAge(null); setError("");
+  };
+  const onDemo = isDemoRecord(form);
   const [error,      setError]      = useState(null);
   const [tab,        setTab]        = useState("overview");
 
@@ -440,6 +472,18 @@ export default function App() {
       {/* ── INPUT FLOW ── */}
       {!result && !loading && (
         <div style={{maxWidth:860,margin:"0 auto",padding:"36px 24px"}}>
+          {/* Example-patient banner. Stays up for as long as example data is
+              loaded: this tool is used in a real clinic, and a demonstration
+              record left in a half-filled form is exactly the thing that gets
+              mistaken for the person in the chair. */}
+          {onDemo && (
+            <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",padding:"10px 16px",marginBottom:16,background:"#FFF8EC",border:`1px solid #F0DDB5`,borderRadius:8}}>
+              <span style={{fontSize:9,fontFamily:"'DM Mono',monospace",letterSpacing:"0.12em",textTransform:"uppercase",color:C.gold,fontWeight:700}}>Example patient</span>
+              <span style={{fontSize:12,color:C.inkMid}}>Invented data, for demonstration. Not a real person.</span>
+              <button onClick={clearDemo} style={{marginLeft:"auto",padding:"5px 12px",fontSize:10,fontFamily:"'DM Mono',monospace",letterSpacing:"0.06em",textTransform:"uppercase",background:"transparent",border:`1px solid ${C.gold}`,color:C.gold,borderRadius:5,cursor:"pointer"}}>Clear</button>
+            </div>
+          )}
+
           {/* Step bar */}
           <div style={{display:"flex",marginBottom:32,borderRadius:8,overflow:"hidden",border:`1px solid ${C.border}`}}>
             {STEPS.map((s,i)=>(
@@ -470,6 +514,32 @@ export default function App() {
                     <SelectField label="Target Philosophy (applies to all biomarker targets)" value={form.patient.targetPhilosophy} options={["Guideline-based (ACC/AHA)","Guideline-based (ESC)","Aggressive prevention (longevity-optimised)"]} onChange={v=>setField("patient","targetPhilosophy",v)}/>
                     <p style={{fontSize:10,color:C.inkLight,fontFamily:"'DM Mono',monospace",marginTop:6}}>Guideline-based targets follow published ACC/AHA or ESC thresholds by risk tier. Aggressive prevention targets run ahead of current guideline consensus and will be labelled as such in the report.</p>
                   </div>
+
+                  {/* Load a worked example. Sano asks for about fifty fields,
+                      which is right for a consultation and impossible in a
+                      demonstration. Offered only on the first step and only
+                      when no example is already loaded. */}
+                  {!onDemo && (
+                    <div style={{gridColumn:"1/-1",marginTop:4,paddingTop:16,borderTop:`1px solid ${C.border}`}}>
+                      <div style={{fontSize:10,fontFamily:"'DM Mono',monospace",letterSpacing:"0.08em",textTransform:"uppercase",color:C.inkMid,marginBottom:8}}>
+                        Or load a worked example
+                      </div>
+                      <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+                        {DEMO_PATIENTS.map(d => (
+                          <button key={d.id} onClick={()=>loadDemo(d)} title={d.summary}
+                            style={{flex:"1 1 240px",textAlign:"left",padding:"10px 14px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:7,cursor:"pointer",transition:"border-color .15s"}}
+                            onMouseEnter={e=>e.currentTarget.style.borderColor=C.accentLt}
+                            onMouseLeave={e=>e.currentTarget.style.borderColor=C.border}>
+                            <div style={{fontSize:12,fontWeight:700,color:C.ink,marginBottom:3}}>{d.label}</div>
+                            <div style={{fontSize:11,color:C.inkMid,lineHeight:1.45}}>{d.summary}</div>
+                          </button>
+                        ))}
+                      </div>
+                      <p style={{fontSize:10,color:C.inkLight,fontFamily:"'DM Mono',monospace",marginTop:8}}>
+                        Invented patients, for demonstration. Clearly marked while loaded.
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -711,6 +781,18 @@ export default function App() {
                   <div key={i}>⊘ {f.label}: entered {f.value} — plausible range {f.min}–{f.max}. Return to Labs to correct.</div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Example-patient banner, repeated on the report.
+              The report is the part that gets screenshotted, printed and
+              downloaded as a PDF, so it has to carry the marking itself.
+              Relying on the "EXAMPLE —" name prefix alone would let a
+              demonstration report travel without one. */}
+          {onDemo && (
+            <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",padding:"10px 16px",marginBottom:12,background:"#FFF8EC",border:`1px solid #F0DDB5`,borderRadius:8}} className="fade">
+              <span style={{fontSize:9,fontFamily:"'DM Mono',monospace",letterSpacing:"0.12em",textTransform:"uppercase",color:C.gold,fontWeight:700}}>Example patient</span>
+              <span style={{fontSize:12,color:C.inkMid}}>This report was generated from invented data for demonstration. It does not describe a real person.</span>
             </div>
           )}
 
