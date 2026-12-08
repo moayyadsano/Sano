@@ -16,7 +16,7 @@
 import { describe, test, expect } from "../../../src/lib/testing/harness.js";
 import {
   generate, AiError, createBudget,
-  PER_CALL_TIMEOUT_MS, FUNCTION_BUDGET_MS, MIN_REMAINING_MS,
+  PER_CALL_TIMEOUT_MS, FUNCTION_BUDGET_MS, MIN_REMAINING_MS, AI_DEFAULTS,
 } from "./aiClient.js";
 import { createUsageTracker, estimateCostUsd, setSink, getSink, recordFailure } from "./usage.js";
 
@@ -36,14 +36,46 @@ const hangingFetch = async (_url, opts) => new Promise((_, reject) => {
 const noSleep = async () => {};
 
 describe("the timeout budget", () => {
-  test("leaves room for a call plus one retry inside the function ceiling", () => {
-    expect(PER_CALL_TIMEOUT_MS * 2).toBeLessThanOrEqual(FUNCTION_BUDGET_MS - 4000);
+  test("one attempt fits inside the function ceiling with headroom", () => {
+    // A single attempt must always be able to finish and return a real error
+    // body. A retry fits only when the first attempt failed quickly, and the
+    // budget guard refuses it otherwise.
+    expect(PER_CALL_TIMEOUT_MS).toBeLessThanOrEqual(FUNCTION_BUDGET_MS - 10_000);
   });
 
-  test("is long enough for a normal completion", () => {
-    // A Sonnet call producing 800 tokens commonly runs 8-16s. The earlier
-    // 11s value would have failed a large share of healthy requests.
-    expect(PER_CALL_TIMEOUT_MS).toBeGreaterThan(20_000);
+  test("is long enough for the largest completion we ask for", () => {
+    // max_tokens is 1500. At the rates Sonnet sustains that is 15-30s, and a
+    // completion cut short by our own timeout is indistinguishable to the
+    // clinician from the model failing. An earlier 11s value would have
+    // failed a large share of healthy requests outright.
+    expect(PER_CALL_TIMEOUT_MS).toBeGreaterThanOrEqual(40_000);
+  });
+
+  test("the output ceiling is large enough for a fully populated patient", () => {
+    // 800 tokens could not hold an action plan and a nutrition plan for a
+    // patient with every field filled: the nutrition half was never written.
+    expect(AI_DEFAULTS.maxTokens).toBeGreaterThanOrEqual(1200);
+  });
+});
+
+describe("truncation is reported as its own fault", () => {
+  test("a completion stopped at max_tokens is flagged", () => {
+    // "Ran out of room" and "came back badly formatted" are different
+    // problems with different remedies, and the report says which.
+    return generate("hi", {
+      apiKey: "k",
+      fetchImpl: async () => ({
+        ok: true, status: 200,
+        json: async () => ({ content: [{ text: "NOW: something" }], stop_reason: "max_tokens" }),
+      }),
+    }).then(r => expect(r.truncated).toBe(true));
+  });
+
+  test("a normal completion is not flagged", () => {
+    return generate("hi", {
+      apiKey: "k",
+      fetchImpl: async () => okResponse(),
+    }).then(r => expect(r.truncated).toBe(false));
   });
 });
 

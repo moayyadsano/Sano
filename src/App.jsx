@@ -26,15 +26,17 @@ const preventColor = (r) => (r && PREVENT_COLOR[r.severity]) || C.inkMid;
  * model's own words are shown so the clinician can judge them, clearly
  * marked as unformatted rather than presented as a finished section.
  */
-function UnreadableSection({ text, what }) {
+function UnreadableSection({ text, what, truncated }) {
   if (!text) return null;
   return (
     <div className="card" style={{background:"#FFF8EC",border:`1px solid #F0DDB5`}}>
       <div style={{fontSize:10,fontFamily:"'DM Mono',monospace",letterSpacing:"0.1em",textTransform:"uppercase",color:C.gold,marginBottom:8}}>
-        {what} could not be formatted
+        {truncated ? `${what} was cut off` : `${what} could not be formatted`}
       </div>
       <p style={{fontSize:12,color:C.inkMid,lineHeight:1.6,marginBottom:10}}>
-        The analysis returned content for this section but not in the expected structure, so it is shown below as written. Review it before using it, and regenerate if it looks incomplete.
+        {truncated
+          ? "The analysis ran out of room before it finished this section, so it was never written. What was produced is shown below. Regenerate to try again — the result varies, and a shorter answer usually completes."
+          : "The analysis returned content for this section but not in the expected structure, so it is shown below as written. Review it before using it, and regenerate if it looks incomplete."}
       </p>
       <pre style={{whiteSpace:"pre-wrap",fontSize:12,lineHeight:1.65,color:C.ink,fontFamily:"'DM Mono',monospace",background:C.surface,border:`1px solid ${C.border}`,borderRadius:6,padding:"12px 14px",margin:0}}>{text}</pre>
     </div>
@@ -52,6 +54,9 @@ const PHENOAGE_COLOR = {
 };
 const phenoColor = (r) => (r && PHENOAGE_COLOR[r.severity]) || C.inkMid;
 
+
+// Set by the most recent askAI call. Read immediately after awaiting it.
+let lastCallTruncated = false;
 
 async function askAI(systemPrompt, userMsg) {
   // The standing rules go in `system`, the task in `prompt`. They used to be
@@ -71,6 +76,9 @@ async function askAI(systemPrompt, userMsg) {
   try { data = JSON.parse(rawText); } catch(e) { throw new Error("Status " + res.status + " non-JSON: " + rawText.slice(0,200)); }
   if (!res.ok) throw new Error("API " + res.status + ": " + rawText.slice(0,300));
   if (!data.text) throw new Error("Bad shape: " + rawText.slice(0,300));
+  // A truncated completion is marked so the report can say "cut off" rather
+  // than "badly formatted" - two very different things to a clinician.
+  lastCallTruncated = !!data.truncated;
   return data.text;
 }
 function parseLines(text) {
@@ -153,16 +161,23 @@ async function getFindings(ctx) {
 
 async function getActionNutrition(ctx) {
   const txt = await askAI(SYS, buildActionPrompt(ctx));
+  const truncated = lastCallTruncated;
+  const actionPlan = parseActionPlan(txt);
+  const nutrition  = parseNutrition(txt);
+  // Action and nutrition share one response. When it is cut off, the action
+  // half usually survives and the nutrition half is simply never written —
+  // which is not a formatting problem and must not be described as one.
   return {
-    actionPlan: parseActionPlan(txt),
-    nutrition:  parseNutrition(txt),
+    actionPlan: { ...actionPlan, truncated },
+    nutrition:  { ...nutrition,  truncated },
   };
 }
 
 async function getExerciseSupplements(ctx) {
   const txt = await askAI(SYS, buildExerciseSupplementsPrompt(ctx));
+  const truncated = lastCallTruncated;
   return {
-    exercise:    parseExercise(txt),
+    exercise:    { ...parseExercise(txt), truncated },
     supplements: parseSupplements(txt),
     followUp:    parseFollowUp(txt),
   };
@@ -1024,7 +1039,7 @@ export default function App() {
           {/* ACTION */}
           {tab==="action" && (
             <div className="fade" style={{display:"flex",flexDirection:"column",gap:12}}>
-              <UnreadableSection text={result.actionPlan?.unparsed} what="Action plan"/>
+              <UnreadableSection text={result.actionPlan?.unparsed} what="Action plan" truncated={result.actionPlan?.truncated}/>
               {!result.actionPlan?.unparsed &&
                [{key:"now",label:"Start Immediately",dot:C.red},{key:"threeMonths",label:"3-Month Milestones",dot:C.amber},{key:"sixMonths",label:"6-Month Goals",dot:C.green}].map(({key,label,dot})=>(
                 <div key={key} className="card">
@@ -1044,7 +1059,7 @@ export default function App() {
 
           {/* NUTRITION */}
           {tab==="nutrition" && result.nutrition?.unparsed && (
-            <div className="fade"><UnreadableSection text={result.nutrition.unparsed} what="Nutrition plan"/></div>
+            <div className="fade"><UnreadableSection text={result.nutrition.unparsed} what="Nutrition plan" truncated={result.nutrition.truncated}/></div>
           )}
           {tab==="nutrition" && !result.nutrition?.unparsed && (
             <div className="fade" style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14}}>
@@ -1077,7 +1092,7 @@ export default function App() {
 
           {/* EXERCISE */}
           {tab==="exercise" && result.exercise?.unparsed && (
-            <div className="fade"><UnreadableSection text={result.exercise.unparsed} what="Exercise plan"/></div>
+            <div className="fade"><UnreadableSection text={result.exercise.unparsed} what="Exercise plan" truncated={result.exercise.truncated}/></div>
           )}
           {tab==="exercise" && !result.exercise?.unparsed && (
             <div className="fade" style={{display:"flex",flexDirection:"column",gap:12}}>
@@ -1105,7 +1120,7 @@ export default function App() {
               back unreadable the raw text is surfaced here too rather than
               leaving an empty protocol. */}
           {tab==="supplements" && (!result.supplements || result.supplements.length===0) && result.exercise?.unparsed && (
-            <div className="fade"><UnreadableSection text={result.exercise.unparsed} what="Supplement protocol"/></div>
+            <div className="fade"><UnreadableSection text={result.exercise.unparsed} what="Supplement protocol" truncated={result.exercise.truncated}/></div>
           )}
           {tab==="supplements" && !((!result.supplements || result.supplements.length===0) && result.exercise?.unparsed) && (
             <div className="fade">

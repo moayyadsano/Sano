@@ -44,7 +44,11 @@
 
 export const AI_DEFAULTS = {
   model: "claude-sonnet-4-6",
-  maxTokens: 800,
+  // 800 was set before any fully-populated patient existed. A complete
+  // record produces an action plan that fills the whole budget, and the
+  // nutrition half of the same call never got generated. The clinician saw
+  // an empty nutrition tab with no indication anything had been cut.
+  maxTokens: 1500,
   anthropicVersion: "2023-06-01",
   endpoint: "https://api.anthropic.com/v1/messages",
 };
@@ -61,6 +65,15 @@ const HEADROOM_MS = 5_000;
 const ATTEMPTS_PER_INVOCATION = 2;
 
 /**
+ * A 1500-token completion takes materially longer than an 800-token one, so
+ * the per-call timeout is set from the slowest completion we expect rather
+ * than from dividing the budget evenly. A retry still happens when the first
+ * attempt failed fast; when it did not, the budget guard refuses the retry
+ * and returns a clear error instead of being killed mid-flight.
+ */
+const SLOWEST_EXPECTED_COMPLETION_MS = 45_000;
+
+/**
  * Per-call timeout: 25s, so a call plus one retry fits inside one 60s
  * invocation with headroom to return a real error.
  *
@@ -68,8 +81,9 @@ const ATTEMPTS_PER_INVOCATION = 2;
  * tokens commonly runs 8-16s, so anything much under 20s would start
  * failing healthy requests.
  */
-export const PER_CALL_TIMEOUT_MS = Math.floor(
-  (FUNCTION_BUDGET_MS - HEADROOM_MS) / ATTEMPTS_PER_INVOCATION
+export const PER_CALL_TIMEOUT_MS = Math.min(
+  SLOWEST_EXPECTED_COMPLETION_MS,
+  FUNCTION_BUDGET_MS - HEADROOM_MS
 );
 
 /** Below this much remaining budget, a new call is refused rather than started. */
@@ -163,6 +177,10 @@ async function callOnce(prompt, { apiKey, timeoutMs, fetchImpl, model, maxTokens
 
     return {
       text,
+      // "max_tokens" means the model was still writing when it ran out of
+      // room. That is a completely different fault from bad formatting and
+      // must not be reported as the same thing.
+      truncated: data.stop_reason === "max_tokens",
       usage: {
         inputTokens:  (data.usage && data.usage.input_tokens)  || 0,
         outputTokens: (data.usage && data.usage.output_tokens) || 0,

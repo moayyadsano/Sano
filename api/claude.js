@@ -173,7 +173,7 @@ export default async function handler(req, res) {
       label: "report-step",
     });
     usage.flush({ outcome: "success" });
-    return res.status(200).json({ text: result.text });
+    return res.status(200).json({ text: result.text, truncated: !!result.truncated });
 
   } catch (err) {
     const e = err instanceof AiError ? err : new AiError("INTERNAL_ERROR", "Analysis failed.", { detail: String(err) });
